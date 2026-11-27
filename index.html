@@ -101,7 +101,12 @@
         }
       }
       * { box-sizing: border-box; }
-      html { -webkit-text-size-adjust: 100%; }
+      html {
+        -webkit-text-size-adjust: 100%;
+        /* Keep scrolled-to controls clear of the fixed quick-log bar
+           (~74px + safe area) so nothing lands hidden underneath it. */
+        scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom));
+      }
       body {
         margin: 0;
         background: var(--bg);
@@ -1434,7 +1439,7 @@
               <div class="s" id="typicalGapNote">&nbsp;</div>
             </div>
           </div>
-          <p class="gap-caption">Gaps counted within each day only — overnight sleep excluded.</p>
+          <p class="gap-caption">Typical gap from the last 30 days · counted within each day only — overnight sleep excluded.</p>
           <div class="due" id="dueBanner"></div>
         </div>
 
@@ -1569,14 +1574,14 @@
                 <div class="s" id="insSincePoopAt">&nbsp;</div>
               </div>
               <div class="timer">
-                <div class="k">Avg pee gap</div>
+                <div class="k">Typical pee gap</div>
                 <div class="v" id="insGapPee">—</div>
-                <div class="s">between pees</div>
+                <div class="s">median · last 30 days</div>
               </div>
               <div class="timer">
-                <div class="k">Avg poop gap</div>
+                <div class="k">Typical poop gap</div>
                 <div class="v" id="insGapPoop">—</div>
-                <div class="s">between poops</div>
+                <div class="s">median · last 30 days</div>
               </div>
               <div class="timer due-t">
                 <div class="k">Likely next pee</div>
@@ -1589,7 +1594,7 @@
                 <div class="s" id="insDuePoopNote">&nbsp;</div>
               </div>
             </div>
-            <p class="gap-caption">Gaps counted within each day only — overnight sleep excluded.</p>
+            <p class="gap-caption">Typical gaps from the last 30 days · counted within each day only — overnight sleep excluded.</p>
           </div>
         </section>
 
@@ -2581,18 +2586,29 @@
         return list.length ? list[0] : null;
       }
       function isPotty(e) { return e.type === "pee" || e.type === "poop"; }
+      // Typical gap window: only the last 30 days count. A puppy's
+      // routine changes fast as he grows, so older gaps (from when he
+      // was much younger) would drag the "typical" number away from
+      // how he actually goes now.
+      var GAP_WINDOW_DAYS = 30;
+      var GAP_WINDOW_MS = GAP_WINDOW_DAYS * 86400000;
       // Median gap (minutes) between consecutive events of one type, using
-      // INTRA-POTTY-DAY intervals only: entries are grouped by potty day
-      // (4:00am local to 3:59am next morning, see startOfPottyDay) and only
-      // consecutive pairs within the same potty day count. An interval
-      // crossing a potty-day boundary — e.g. a 12:30am pee → the 9:30am
-      // wake-up pee — is never counted, so overnight sleep (midnight to
-      // ~9–10am wake) never inflates the gap. Null until at least 2
-      // intra-potty-day intervals exist.
-      function medianGapMin(type) {
+      // INTRA-POTTY-DAY intervals from the LAST 30 DAYS only: entries are
+      // grouped by potty day (4:00am local to 3:59am next morning, see
+      // startOfPottyDay) and only consecutive pairs within the same potty
+      // day count. An interval crossing a potty-day boundary — e.g. a
+      // 12:30am pee → the 9:30am wake-up pee — is never counted, so
+      // overnight sleep (midnight to ~9–10am wake) never inflates the
+      // gap. Entries older than the 30-day window (or in the future)
+      // are ignored entirely, so a gap is only counted when both of its
+      // trips fall inside the window. Null until at least 2 qualifying
+      // intervals exist in the window.
+      function medianGapMin(type, now) {
+        var nowTs = typeof now === "number" ? now : Date.now();
+        var cutoff = nowTs - GAP_WINDOW_MS;
         var byDay = {};
         dogEntries()
-          .filter(function (e) { return e.type === type; })
+          .filter(function (e) { return e.type === type && e.ts >= cutoff && e.ts <= nowTs; })
           .forEach(function (e) {
             var dayKey = startOfPottyDay(e.ts);
             if (!byDay[dayKey]) byDay[dayKey] = [];
@@ -2775,11 +2791,11 @@
         $("sincePoop").textContent = lastPoop ? fmtDur((now - lastPoop.ts) / 60000) : "—";
         $("sincePoopAt").textContent = lastPoop ? "at " + fmtClock(lastPoop.ts) : " ";
 
-        var gapPee = medianGapMin("pee");
-        var gapPoop = medianGapMin("poop");
+        var gapPee = medianGapMin("pee", now);
+        var gapPoop = medianGapMin("poop", now);
         var gap = gapPee || gapPoop;
         $("typicalGap").textContent = gap ? fmtDur(gap) : "—";
-        $("typicalGapNote").textContent = gap ? "between potty trips" : "needs a few logs";
+        $("typicalGapNote").textContent = gap ? "median · last 30 days" : "needs a few recent logs";
 
         var banner = $("dueBanner");
         if (lastAny && gap && samePottyDay(lastAny.ts, now)) {
@@ -3420,8 +3436,8 @@
         $("insSincePoop").textContent = lastPoop ? fmtDur((now - lastPoop.ts) / 60000) : "—";
         $("insSincePoopAt").textContent = lastPoop ? "at " + fmtClock(lastPoop.ts) : "not logged yet";
 
-        var gapPee = medianGapMin("pee");
-        var gapPoop = medianGapMin("poop");
+        var gapPee = medianGapMin("pee", now);
+        var gapPoop = medianGapMin("poop", now);
         $("insGapPee").textContent = gapPee ? fmtDur(gapPee) : "—";
         $("insGapPoop").textContent = gapPoop ? fmtDur(gapPoop) : "—";
 
